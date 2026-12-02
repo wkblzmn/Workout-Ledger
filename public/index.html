@@ -161,12 +161,13 @@
           </div>
         </div>
 
-        <!-- Desktop Segmented Navigation -->
-        <nav id="desktopNav" class="hidden md:flex items-center gap-1 p-1 rounded-lg bg-elevated border border-borderline" aria-label="Primary navigation">
-          <button data-nav-tab="today" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Today</button>
-          <button data-nav-tab="routines" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Routines</button>
-          <button data-nav-tab="history" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">History</button>
-          <button data-nav-tab="progress" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Progress</button>
+        <!-- Desktop Segmented Navigation with Spring Glider -->
+        <nav id="desktopNav" class="hidden md:flex relative items-center gap-1 p-1 rounded-lg bg-elevated border border-borderline" aria-label="Primary navigation">
+          <span id="desktopNavGlider" class="nav-glider" aria-hidden="true"></span>
+          <button data-nav-tab="today" class="nav-tab-btn relative z-10 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Today</button>
+          <button data-nav-tab="routines" class="nav-tab-btn relative z-10 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Routines</button>
+          <button data-nav-tab="history" class="nav-tab-btn relative z-10 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">History</button>
+          <button data-nav-tab="progress" class="nav-tab-btn relative z-10 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Progress</button>
         </nav>
 
         <!-- Right Utility Controls (44px mobile touch targets where applicable) -->

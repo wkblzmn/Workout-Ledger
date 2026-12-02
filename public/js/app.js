@@ -20,6 +20,11 @@ import {
   openModal,
   showToast
 } from './ui-helpers.js';
+import {
+  celebrateWorkoutSaved,
+  syncTabAndFaviconTimer,
+  updateDesktopNavGlider
+} from './spells.js';
 import { renderTodayView } from './views-today.js';
 import {
   buildTemplateEditorModalHtml,
@@ -66,8 +71,14 @@ const state = {
   syncStatus: 'connecting',
   timerStudioOpen: false,
   timerStudioTab: 'rest',
+  timerDockCompact: false,
+  discardArmed: false,
   deferredInstallPrompt: null
 };
+
+let discardArmTimeout = null;
+let lastDockLayoutKey = '';
+let lastTempoStepKey = '';
 
 const timer = new TimerController(
   () => ({
@@ -232,10 +243,10 @@ function setActiveTab(tab) {
 
   document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
     const active = btn.dataset.navTab === tab;
-    btn.className = `nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+    btn.className = `nav-tab-btn relative z-10 px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors ${
       active
-        ? 'bg-pine text-white'
-        : 'text-slateink hover:text-ink hover:bg-surface/70'
+        ? 'text-white'
+        : 'text-slateink hover:text-ink'
     }`;
   });
 
@@ -249,6 +260,7 @@ function setActiveTab(tab) {
   });
 
   renderCurrentView();
+  requestAnimationFrame(() => updateDesktopNavGlider(tab));
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
@@ -296,14 +308,22 @@ function bindHistorySparkHover() {
   });
 }
 
-// --- Floating Rest / Hold Timer Dock ---
+// --- Zero-Thrash Dynamic Timer Pill (Rest Countdown & Inline Hold Stopwatch) ---
+const DOCK_RING_R = 16;
+const DOCK_RING_CIRC = 2 * Math.PI * DOCK_RING_R;
+
 function renderFloatingTimerDock() {
   const dock = document.getElementById('floatingTimerDock');
   if (!dock) return;
 
   if (!timer.mode) {
-    dock.classList.add('hidden');
-    dock.innerHTML = '';
+    if (lastDockLayoutKey !== '') {
+      lastDockLayoutKey = '';
+      state.timerDockCompact = false;
+      dock.classList.add('hidden');
+      dock.innerHTML = '';
+    }
+    syncTabAndFaviconTimer({ mode: null });
     return;
   }
 
@@ -312,83 +332,159 @@ function renderFloatingTimerDock() {
   if (timer.mode === 'rest') {
     const secLeft = Math.ceil(timer.restRemainingMs / 1000);
     const pct = timer.restTotalSec > 0 ? Math.max(0, Math.min(100, (timer.restRemainingMs / (timer.restTotalSec * 1000)) * 100)) : 0;
+    const clockText = timer.restDone ? '00:00' : formatClock(secLeft);
+    const offset = DOCK_RING_CIRC * (1 - pct / 100);
+    const isUrgent = !timer.restDone && !timer.restPaused && secLeft > 0 && secLeft <= 3;
 
-    dock.innerHTML = `
-      <div class="rounded-xl overflow-hidden shadow-xl border ${
-        timer.restDone ? 'bg-[#154A38] border-[#6EC9A4] text-white' : 'bg-[#10241D] border-[#254539] text-[#F3F6F4]'
-      }">
-        <div class="h-1 bg-white/10 w-full">
-          <div class="h-full bg-[#DFB468] transition-all duration-100" style="width: ${pct}%"></div>
-        </div>
-        <div class="px-4 py-3 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="text-xs font-medium text-[#DFB468] truncate">
-              ${timer.restDone ? 'Rest complete — next set' : `Rest · ${escapeHtml(timer.restLabel)}`}
-            </div>
-            <div class="font-mono tabular-nums text-2xl sm:text-3xl font-bold leading-tight mt-0.5">
-              ${timer.restDone ? '00:00' : formatClock(secLeft)}
-            </div>
-          </div>
+    syncTabAndFaviconTimer({ mode: 'rest', clockText, progressPct: pct, isDone: timer.restDone });
 
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" data-action="timer-adjust" data-delta="-15" class="min-h-[40px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-xs font-semibold">-15s</button>
-            <button type="button" data-action="timer-adjust" data-delta="15" class="min-h-[40px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-xs font-semibold">+15s</button>
-            ${
-              !timer.restDone
-                ? `<button type="button" data-action="timer-toggle-pause" class="min-h-[40px] px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold">${timer.restPaused ? 'Resume' : 'Pause'}</button>`
-                : ''
-            }
-            <button type="button" data-action="timer-dismiss" class="min-h-[40px] px-3 rounded-lg bg-[#DFB468] text-[#10241D] hover:bg-[#E9C682] text-xs font-bold">
-              ${timer.restDone ? 'Go' : 'Skip'}
+    const layoutKey = `rest|${state.timerDockCompact ? 1 : 0}|${timer.restDone ? 1 : 0}|${timer.restPaused ? 1 : 0}|${timer.restLabel}`;
+    if (layoutKey !== lastDockLayoutKey) {
+      lastDockLayoutKey = layoutKey;
+      const compact = state.timerDockCompact && !timer.restDone;
+
+      if (compact) {
+        dock.innerHTML = `
+          <div class="timer-dock-enter ml-auto max-w-[240px] rounded-full shadow-xl border bg-[#10241D] border-[#254539] text-[#F3F6F4] px-3 py-2 flex items-center justify-between gap-2.5">
+            <button type="button" data-action="timer-toggle-compact" class="flex items-center gap-2.5 min-w-0 text-left" title="Expand rest controls">
+              <svg width="36" height="36" viewBox="0 0 40 40" class="shrink-0">
+                <circle cx="20" cy="20" r="${DOCK_RING_R}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3" />
+                <circle id="dockRingArc" cx="20" cy="20" r="${DOCK_RING_R}" fill="none" stroke="#DFB468" stroke-width="3" stroke-linecap="round"
+                  stroke-dasharray="${DOCK_RING_CIRC.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" transform="rotate(-90 20 20)" class="timer-ring-arc" />
+              </svg>
+              <div class="min-w-0">
+                <div class="text-[10px] font-medium text-[#DFB468] truncate">Rest</div>
+                <div id="dockClockText" class="font-mono tabular-nums text-base font-bold leading-tight">${clockText}</div>
+              </div>
             </button>
+            <button type="button" data-action="timer-dismiss" class="min-h-[34px] px-2.5 rounded-full bg-[#DFB468] text-[#10241D] text-xs font-bold shrink-0">Skip</button>
           </div>
-        </div>
-      </div>
-    `;
+        `;
+      } else {
+        dock.innerHTML = `
+          <div class="timer-dock-enter rounded-xl overflow-hidden shadow-xl border ${
+            timer.restDone ? 'bg-[#154A38] border-[#6EC9A4] text-white' : 'bg-[#10241D] border-[#254539] text-[#F3F6F4]'
+          }">
+            <div class="h-1 bg-white/10 w-full">
+              <div id="dockLinearBar" class="h-full bg-[#DFB468]" style="width: ${pct.toFixed(1)}%"></div>
+            </div>
+            <div class="px-3.5 py-3 flex items-center justify-between gap-2.5">
+              <button type="button" data-action="timer-toggle-compact" class="flex items-center gap-3 min-w-0 text-left" title="Collapse timer pill">
+                <div id="dockUrgentWrap" class="relative shrink-0 ${isUrgent ? 'timer-urgent' : ''}">
+                  <svg width="42" height="42" viewBox="0 0 40 40">
+                    <circle cx="20" cy="20" r="${DOCK_RING_R}" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="3" />
+                    <circle id="dockRingArc" cx="20" cy="20" r="${DOCK_RING_R}" fill="none" stroke="${timer.restDone ? '#6EC9A4' : '#DFB468'}" stroke-width="3" stroke-linecap="round"
+                      stroke-dasharray="${DOCK_RING_CIRC.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" transform="rotate(-90 20 20)" class="timer-ring-arc" />
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-medium text-[#DFB468] truncate">
+                    ${timer.restDone ? 'Rest complete — next set' : `Rest · ${escapeHtml(timer.restLabel)}`}
+                  </div>
+                  <div id="dockClockText" class="font-mono tabular-nums text-2xl font-bold leading-tight mt-0.5">
+                    ${clockText}
+                  </div>
+                </div>
+              </button>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-action="timer-adjust" data-delta="-15" class="min-h-[40px] px-2 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-xs font-semibold">-15</button>
+                <button type="button" data-action="timer-adjust" data-delta="15" class="min-h-[40px] px-2 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-xs font-semibold">+15</button>
+                ${
+                  !timer.restDone
+                    ? `<button type="button" data-action="timer-toggle-pause" class="min-h-[40px] px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold">${timer.restPaused ? 'Resume' : 'Pause'}</button>`
+                    : ''
+                }
+                <button type="button" data-action="timer-dismiss" class="min-h-[40px] px-3 rounded-lg bg-[#DFB468] text-[#10241D] hover:bg-[#E9C682] text-xs font-bold">
+                  ${timer.restDone ? 'Go' : 'Skip'}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      return;
+    }
+
+    // Fast in-place DOM updates (zero innerHTML churn!)
+    const clockEl = document.getElementById('dockClockText');
+    if (clockEl && clockEl.textContent !== clockText) clockEl.textContent = clockText;
+    const arcEl = document.getElementById('dockRingArc');
+    if (arcEl) arcEl.style.strokeDashoffset = offset.toFixed(2);
+    const barEl = document.getElementById('dockLinearBar');
+    if (barEl) barEl.style.width = `${pct.toFixed(1)}%`;
+    const urgEl = document.getElementById('dockUrgentWrap');
+    if (urgEl) urgEl.classList.toggle('timer-urgent', isUrgent);
     return;
   }
 
   if (timer.mode === 'hold') {
     const elapsedSec = timer.getHoldElapsedSec();
+    const clockText = formatClock(elapsedSec);
     const ctx = timer.holdContext;
-    let targetBadge = '';
-    if (ctx?.minSec) {
-      const targetStr = ctx.maxSec ? `${ctx.minSec}–${ctx.maxSec}s` : `${ctx.minSec}s`;
-      const hitColor = timer.holdHitMax
-        ? 'text-[#6EE7B7]'
-        : timer.holdHitMin
-          ? 'text-[#E6C48A]'
-          : 'text-white/70';
-      targetBadge = `<span class="ml-2 font-mono text-[10px] ${hitColor}">Target ${targetStr}</span>`;
-    }
+    const targetGoal = ctx?.maxSec || ctx?.minSec || 60;
+    const pct = Math.min(100, (timer.getHoldElapsedMs() / (targetGoal * 1000)) * 100);
+    const offset = DOCK_RING_CIRC * (1 - pct / 100);
 
-    dock.innerHTML = `
-      <div class="rounded-xl overflow-hidden shadow-xl border bg-[#10241D] border-[#DFB468]/60 text-[#F3F6F4]">
-        <div class="px-4 py-3 flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <div class="text-xs font-medium text-[#DFB468] truncate">
-              Hold · ${escapeHtml(timer.holdLabel)} ${targetBadge}
-            </div>
-            <div class="font-mono tabular-nums text-2xl sm:text-3xl font-bold leading-tight mt-0.5">
-              ${formatClock(elapsedSec)}
-            </div>
-          </div>
+    syncTabAndFaviconTimer({ mode: 'hold', clockText, progressPct: pct, isDone: timer.holdHitMax });
 
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" data-action="hold-toggle-pause" class="min-h-[40px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold">
-              ${timer.holdPaused ? 'Resume' : 'Pause'}
-            </button>
-            <button type="button" data-action="hold-reset" aria-label="Reset hold timer" class="min-h-[40px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-xs font-semibold">
-              0
-            </button>
-            <button type="button" data-action="hold-save-set" class="min-h-[40px] px-3 rounded-lg bg-[#1E6B51] hover:bg-[#247E60] text-white text-xs font-semibold">
-              Save ${elapsedSec}s
-            </button>
-            <button type="button" data-action="timer-dismiss" aria-label="Close timer" class="min-h-[40px] w-9 rounded-lg bg-white/10 hover:bg-white/20 text-xs">✕</button>
+    const layoutKey = `hold|${timer.holdPaused ? 1 : 0}|${timer.holdHitMin ? 1 : 0}|${timer.holdHitMax ? 1 : 0}|${timer.holdLabel}`;
+    if (layoutKey !== lastDockLayoutKey) {
+      lastDockLayoutKey = layoutKey;
+      let targetBadge = '';
+      if (ctx?.minSec) {
+        const targetStr = ctx.maxSec ? `${ctx.minSec}–${ctx.maxSec}s` : `${ctx.minSec}s`;
+        const hitColor = timer.holdHitMax
+          ? 'text-[#6EC9A4]'
+          : timer.holdHitMin
+            ? 'text-[#DFB468]'
+            : 'text-white/70';
+        targetBadge = `<span class="ml-1.5 font-mono text-[11px] ${hitColor}">${targetStr}</span>`;
+      }
+
+      dock.innerHTML = `
+        <div class="timer-dock-enter rounded-xl overflow-hidden shadow-xl border bg-[#10241D] border-[#DFB468]/60 text-[#F3F6F4]">
+          <div class="px-3.5 py-3 flex items-center justify-between gap-2.5">
+            <div class="flex items-center gap-3 min-w-0">
+              <svg width="42" height="42" viewBox="0 0 40 40" class="shrink-0">
+                <circle cx="20" cy="20" r="${DOCK_RING_R}" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="3" />
+                <circle id="dockRingArc" cx="20" cy="20" r="${DOCK_RING_R}" fill="none" stroke="${timer.holdHitMin ? '#6EC9A4' : '#DFB468'}" stroke-width="3" stroke-linecap="round"
+                  stroke-dasharray="${DOCK_RING_CIRC.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" transform="rotate(-90 20 20)" class="timer-ring-arc" />
+              </svg>
+              <div class="min-w-0">
+                <div class="text-xs font-medium text-[#DFB468] truncate">
+                  Hold · ${escapeHtml(timer.holdLabel)}${targetBadge}
+                </div>
+                <div id="dockClockText" class="font-mono tabular-nums text-2xl font-bold leading-tight mt-0.5">
+                  ${clockText}
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" data-action="hold-toggle-pause" class="min-h-[40px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold">
+                ${timer.holdPaused ? 'Resume' : 'Pause'}
+              </button>
+              <button type="button" data-action="hold-reset" aria-label="Reset hold timer" class="min-h-[40px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 font-mono text-xs font-semibold">
+                0
+              </button>
+              <button type="button" data-action="hold-save-set" class="min-h-[40px] px-3 rounded-lg bg-[#1E6B51] hover:bg-[#247E60] text-white text-xs font-semibold">
+                Save <span id="dockSaveSec">${elapsedSec}</span>s
+              </button>
+              <button type="button" data-action="timer-dismiss" aria-label="Close timer" class="min-h-[40px] w-9 rounded-lg bg-white/10 hover:bg-white/20 text-xs">✕</button>
+            </div>
           </div>
         </div>
-      </div>
-    `;
+      `;
+      return;
+    }
+
+    const clockEl = document.getElementById('dockClockText');
+    if (clockEl && clockEl.textContent !== clockText) clockEl.textContent = clockText;
+    const arcEl = document.getElementById('dockRingArc');
+    if (arcEl) arcEl.style.strokeDashoffset = offset.toFixed(2);
+    const saveSecEl = document.getElementById('dockSaveSec');
+    if (saveSecEl && saveSecEl.textContent !== String(elapsedSec)) saveSecEl.textContent = String(elapsedSec);
   }
 }
 
@@ -691,11 +787,13 @@ async function finishActiveWorkout() {
     }
 
     state.activeWorkout = null;
+    state.discardArmed = false;
     saveWorkoutDraft();
     timer.dismissDock();
     syncWakeLockState();
-    setSyncStatus('synced', 'Neon Synced');
-    showToast(w.editingSessionId ? 'Workout updated in Neon!' : 'Workout saved to Neon!', 'success');
+    setSyncStatus('synced', 'Synced');
+    showToast(w.editingSessionId ? 'Session updated.' : 'Workout saved!', 'success');
+    if (!w.editingSessionId) celebrateWorkoutSaved();
     renderCurrentView();
   } catch (err) {
     if (btn) btn.disabled = false;
@@ -975,10 +1073,18 @@ function renderTimerStudioTab() {
         </div>
       </div>
 
-      <div id="tempoLiveBox" class="rounded-2xl p-5 text-center border border-borderline bg-elevated/60">
-        <div id="tempoPhaseLabel" class="text-xs font-bold uppercase tracking-[0.2em] text-slateink">Ready</div>
-        <div id="tempoCountBig" class="font-mono tabular-nums text-5xl font-bold text-ink my-1">${timer.tempoLowerSec}-${timer.tempoPauseSec}-${timer.tempoPushSec}</div>
-        <div id="tempoRepLabel" class="text-xs font-mono text-slateink">Rep 0</div>
+      <div id="tempoLiveBox" class="rounded-xl py-5 px-4 text-center border border-borderline bg-elevated/60 flex flex-col items-center justify-center relative overflow-hidden">
+        <div class="relative w-36 h-36 flex items-center justify-center mb-1">
+          <svg viewBox="0 0 120 120" class="absolute inset-0 w-full h-full">
+            <circle cx="60" cy="60" r="52" fill="none" stroke="var(--border-subtle)" stroke-width="2" stroke-dasharray="4 4" />
+            <circle id="tempoOrb" cx="60" cy="60" r="46" fill="var(--pine-soft)" stroke="var(--pine-bright)" stroke-width="3" class="tempo-orb" />
+          </svg>
+          <div class="relative z-10 text-center">
+            <div id="tempoPhaseLabel" class="text-[11px] font-bold uppercase tracking-[0.16em] text-slateink">Ready</div>
+            <div id="tempoCountBig" class="font-mono tabular-nums text-4xl font-bold text-ink leading-tight mt-0.5">${timer.tempoLowerSec}-${timer.tempoPauseSec}-${timer.tempoPushSec}</div>
+          </div>
+        </div>
+        <div id="tempoRepLabel" class="text-xs font-mono text-slateink">Tap start to pace your reps</div>
       </div>
 
       <button type="button" data-action="tempo-toggle" id="tempoToggleBtn" class="btn-primary w-full">
@@ -1011,26 +1117,52 @@ function updateTimerStudioLiveDisplay() {
   const phaseEl = document.getElementById('tempoPhaseLabel');
   const countEl = document.getElementById('tempoCountBig');
   const repEl = document.getElementById('tempoRepLabel');
+  const orbEl = document.getElementById('tempoOrb');
   const toggleBtn = document.getElementById('tempoToggleBtn');
   if (phaseEl && countEl && repEl) {
     if (timer.tempoRunning) {
-      const phaseNames = { lower: 'LOWER SLOWLY', pause: 'HOLD PAUSE', push: 'PUSH / DRIVE', top: 'TOP' };
+      const phaseNames = { lower: 'LOWER', pause: 'PAUSE', push: 'PUSH', top: 'TOP' };
       const phaseColors = {
         lower: 'text-[#8C611D] dark:text-[#DFB468]',
         pause: 'text-ink',
         push: 'text-pine dark:text-[#6EC9A4]'
       };
       phaseEl.textContent = phaseNames[timer.tempoPhase] || 'PACE';
-      phaseEl.className = `text-xs font-bold uppercase tracking-[0.2em] ${phaseColors[timer.tempoPhase] || 'text-ink'}`;
+      phaseEl.className = `text-[11px] font-bold uppercase tracking-[0.16em] ${phaseColors[timer.tempoPhase] || 'text-ink'}`;
       countEl.textContent = String(timer.tempoPhaseSecLeft);
       repEl.textContent = `Rep #${timer.tempoRepCount}`;
       if (toggleBtn) toggleBtn.textContent = 'Stop Tempo Pacer';
+
+      // Kinetic concentric orb: contracts smoothly during Lower, holds on Pause, springs open on Push
+      const stepKey = `${timer.tempoRepCount}-${timer.tempoPhase}-${timer.tempoPhaseSecLeft}`;
+      if (orbEl && stepKey !== lastTempoStepKey) {
+        lastTempoStepKey = stepKey;
+        if (timer.tempoPhase === 'lower' && timer.tempoPhaseSecLeft === timer.tempoLowerSec) {
+          orbEl.style.transition = `transform ${timer.tempoLowerSec * 0.92}s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.2s ease`;
+          orbEl.style.stroke = '#C28E3B';
+          orbEl.style.transform = 'scale(0.56)';
+        } else if (timer.tempoPhase === 'pause') {
+          orbEl.style.transition = 'transform 0.2s ease, stroke 0.2s ease';
+          orbEl.style.stroke = '#DFB468';
+          orbEl.style.transform = 'scale(0.56)';
+        } else if (timer.tempoPhase === 'push') {
+          orbEl.style.transition = `transform ${Math.max(0.35, timer.tempoPushSec * 0.65)}s cubic-bezier(0.34, 1.45, 0.64, 1), stroke 0.2s ease`;
+          orbEl.style.stroke = 'var(--pine-bright)';
+          orbEl.style.transform = 'scale(1.04)';
+        }
+      }
     } else {
+      lastTempoStepKey = '';
       phaseEl.textContent = 'Ready';
-      phaseEl.className = 'text-xs font-bold uppercase tracking-[0.2em] text-slateink';
+      phaseEl.className = 'text-[11px] font-bold uppercase tracking-[0.16em] text-slateink';
       countEl.textContent = `${timer.tempoLowerSec}-${timer.tempoPauseSec}-${timer.tempoPushSec}`;
       repEl.textContent = 'Tap start to pace your reps';
       if (toggleBtn) toggleBtn.textContent = 'Start Tempo Pacer';
+      if (orbEl) {
+        orbEl.style.transition = 'transform 0.3s ease, stroke 0.2s ease';
+        orbEl.style.stroke = 'var(--pine-bright)';
+        orbEl.style.transform = 'scale(0.86)';
+      }
     }
   }
 }
@@ -1576,12 +1708,26 @@ document.addEventListener('click', async (e) => {
   }
 
   if (action === 'discard-workout' && state.activeWorkout) {
-    if (!confirm('Discard this workout draft?')) return;
+    if (!state.discardArmed) {
+      state.discardArmed = true;
+      clearTimeout(discardArmTimeout);
+      discardArmTimeout = setTimeout(() => {
+        if (state.discardArmed) {
+          state.discardArmed = false;
+          renderCurrentView();
+        }
+      }, 3500);
+      renderCurrentView();
+      return;
+    }
+    clearTimeout(discardArmTimeout);
+    state.discardArmed = false;
     state.activeWorkout = null;
     saveWorkoutDraft();
     timer.dismissDock();
     syncWakeLockState();
     renderCurrentView();
+    showToast('Draft discarded.', 'info');
     return;
   }
 
@@ -1612,6 +1758,11 @@ document.addEventListener('click', async (e) => {
       maxSec,
       restAfterSec: ex.restSeconds ?? 60
     });
+    return;
+  }
+  if (action === 'timer-toggle-compact') {
+    state.timerDockCompact = !state.timerDockCompact;
+    renderFloatingTimerDock();
     return;
   }
   if (action === 'timer-adjust') {
@@ -2158,6 +2309,10 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
 }
+
+window.addEventListener('resize', () => {
+  if (state.authenticated) updateDesktopNavGlider(state.activeTab);
+});
 
 // Unauthorized interceptor
 setUnauthorizedHandler(() => {

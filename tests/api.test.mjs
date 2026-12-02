@@ -21,6 +21,7 @@ import {
   sessionsToCsv
 } from '../public/js/stats.js';
 import { formatClock, parseTargetDurationRange } from '../public/js/timers.js';
+import { isSetPersonalRecord, renderMiniProgressRing } from '../public/js/spells.js';
 
 function createMockNeonSql() {
   const templates = new Map();
@@ -447,6 +448,17 @@ test('stats & timer helpers compute Sat-Fri weeks, streaks, progression, CSV, an
   assert.equal(formatClock(125), '02:05');
   assert.deepEqual(parseTargetDurationRange('20–40 sec'), { minSec: 20, maxSec: 40 });
   assert.deepEqual(parseTargetDurationRange('15–20 min'), { minSec: 900, maxSec: 1200 });
+
+  // Design Spells: live PR detection & Things-style mini progress ring
+  assert.equal(
+    isSetPersonalRecord(sampleSessions, 'Tempo Push-Ups', { reps: 10, done: true }, 'reps'),
+    true
+  );
+  assert.equal(
+    isSetPersonalRecord(sampleSessions, 'Tempo Push-Ups', { reps: 8, done: true }, 'reps'),
+    false
+  );
+  assert.match(renderMiniProgressRing(3, 4, 18), /ring-progress-stroke/);
 });
 
 test('session tokens verify, expire, reject tampering, and revoke on passcode rotation', () => {

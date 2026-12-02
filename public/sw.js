@@ -1,4 +1,4 @@
-const CACHE_NAME = 'workout-ledger-shell-v1';
+const CACHE_NAME = 'workout-ledger-shell-v2';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -10,6 +10,7 @@ const SHELL_ASSETS = [
   '/js/app.js',
   '/js/api.js',
   '/js/presets.js',
+  '/js/spells.js',
   '/js/stats.js',
   '/js/timers.js',
   '/js/ui-helpers.js',

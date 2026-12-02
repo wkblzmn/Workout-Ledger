@@ -12,6 +12,7 @@ import {
 } from './stats.js';
 import { QUICK_SET_TAGS } from './presets.js';
 import { formatClock } from './timers.js';
+import { isSetPersonalRecord, renderMiniProgressRing } from './spells.js';
 
 export function renderTodayView(state, { wakeLockActive }) {
   const todayIso = toLocalIsoDate();
@@ -375,12 +376,20 @@ function renderActiveWorkoutRunner(state, { wakeLockActive }) {
             `;
           }
 
+          const isPR = isSetPersonalRecord(state.sessions, ex.name, st, mode, w.editingSessionId || null);
+
           return `
             <div class="set-row px-3.5 sm:px-5 py-2.5 ${st.done ? 'set-row-done' : ''}">
               <div class="flex items-center gap-2 sm:gap-2.5">
-                <div class="w-9 shrink-0 text-center">
-                  <div class="font-mono text-xs font-bold text-ink">${setIdx + 1}</div>
-                  <div class="font-mono text-[10px] text-slateink truncate" title="Previous session">${escapeHtml(prevHint)}</div>
+                <div class="w-10 shrink-0 text-center">
+                  <div class="font-mono text-xs font-bold text-ink flex items-center justify-center gap-1">
+                    <span>${setIdx + 1}</span>
+                  </div>
+                  ${
+                    isPR
+                      ? `<span class="pr-pill mt-0.5" title="Beats your previous all-time best!">PR</span>`
+                      : `<div class="font-mono text-[10px] text-slateink truncate" title="Previous session">${escapeHtml(prevHint)}</div>`
+                  }
                 </div>
 
                 ${inputsHtml}
@@ -398,12 +407,12 @@ function renderActiveWorkoutRunner(state, { wakeLockActive }) {
                   aria-label="Mark set ${setIdx + 1} complete"
                   class="min-h-[44px] w-[44px] rounded-lg flex items-center justify-center shrink-0 border font-bold transition-colors active:scale-95 ${
                     st.done
-                      ? 'bg-pine border-pine text-white'
+                      ? 'bg-pine border-pine text-white check-btn-done'
                       : 'bg-surface border-borderline text-slateink hover:border-pine hover:text-pine'
                   }"
                 >
                   <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    <path class="check-path" stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                 </button>
 
@@ -437,6 +446,7 @@ function renderActiveWorkoutRunner(state, { wakeLockActive }) {
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2 flex-wrap">
+                  ${renderMiniProgressRing(doneInEx, (ex.sets || []).length, 18)}
                   <h3 class="font-display text-base sm:text-lg font-semibold text-ink leading-snug">${escapeHtml(ex.name)}</h3>
                   ${ex.section === 'finisher' ? `<span class="text-[11px] font-semibold text-[#8C611D] dark:text-[#DFB468]">Finisher</span>` : ''}
                   ${ex.perSide ? `<span class="text-[11px] font-mono text-slateink">/ side</span>` : ''}
@@ -599,7 +609,10 @@ function renderActiveWorkoutRunner(state, { wakeLockActive }) {
 
         <div>
           <div class="flex items-center justify-between text-xs mb-1.5">
-            <span class="text-slateink">Set completion</span>
+            <span class="text-slateink inline-flex items-center gap-2">
+              ${renderMiniProgressRing(setCounts.done, setCounts.total, 16)}
+              <span>Set completion</span>
+            </span>
             <span class="font-mono tabular-nums font-semibold text-ink">${setCounts.done}/${setCounts.total} (${progressPct}%)</span>
           </div>
           <div class="w-full h-1.5 rounded-full bg-elevated overflow-hidden">
@@ -642,8 +655,8 @@ function renderActiveWorkoutRunner(state, { wakeLockActive }) {
         }
 
         <div class="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-          <button type="button" data-action="discard-workout" class="btn-secondary text-slateink hover:text-red-600 dark:hover:text-red-400">
-            ${w.editingSessionId ? 'Cancel Edit' : 'Discard Draft'}
+          <button type="button" data-action="discard-workout" class="btn-secondary ${state.discardArmed ? 'confirm-armed' : 'text-slateink hover:text-red-600 dark:hover:text-red-400'}">
+            ${state.discardArmed ? 'Tap again to confirm' : w.editingSessionId ? 'Cancel Edit' : 'Discard Draft'}
           </button>
           <button type="button" id="finishWorkoutBtn" data-action="finish-workout" class="btn-primary sm:px-7">
             ${w.editingSessionId ? 'Update Session' : 'Save Workout'}
