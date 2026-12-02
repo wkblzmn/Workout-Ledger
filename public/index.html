@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Workout Ledger</title>
+  <meta name="description" content="Personal workout tracker and training recordbook synced with Neon PostgreSQL." />
+  <meta name="theme-color" content="#154A38" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Workout Ledger" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Workout Ledger" />
+  <meta property="og:description" content="Flexible personal workout tracker and training recordbook synced with Neon PostgreSQL." />
+
+  <!-- Favicons & App Icons -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+
+  <!-- Prevent theme flash before paint -->
+  <script>
+    (function () {
+      try {
+        const saved = localStorage.getItem('workout-ledger-theme');
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const theme = saved || (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = theme;
+        if (theme === 'dark') document.documentElement.classList.add('dark');
+      } catch {}
+    })();
+  </script>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Typography: Fraunces (display), Plus Jakarta Sans (UI), JetBrains Mono (tabular metrics) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Fraunces', 'Georgia', 'serif'],
+            sans: ['Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          },
+          colors: {
+            paper: 'rgb(var(--bg-page-rgb) / <alpha-value>)',
+            surface: 'rgb(var(--bg-surface-rgb) / <alpha-value>)',
+            elevated: 'rgb(var(--bg-elevated-rgb) / <alpha-value>)',
+            borderline: 'rgb(var(--border-subtle-rgb) / <alpha-value>)',
+            ink: 'rgb(var(--text-primary-rgb) / <alpha-value>)',
+            slateink: 'rgb(var(--text-muted-rgb) / <alpha-value>)',
+            gold: {
+              DEFAULT: '#C28E3B',
+              light: '#DFB468',
+              soft: 'var(--gold-soft)'
+            },
+            pine: {
+              DEFAULT: '#154A38',
+              bright: '#1E6B51',
+              hover: '#0F382A',
+              soft: 'var(--pine-soft)'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="min-h-[100dvh] flex flex-col selection:bg-pine/20 selection:text-ink">
+  <a href="#mainContent" class="skip-link">Skip to main content</a>
+
+  <!-- Initial Boot Loader -->
+  <div id="bootScreen" class="min-h-[100dvh] flex items-center justify-center p-4">
+    <div class="text-center space-y-3">
+      <img src="/favicon.svg" alt="Workout Ledger" class="mx-auto w-12 h-12 rounded-xl select-none" />
+      <div>
+        <div class="font-display text-lg font-semibold tracking-tight text-ink">Workout Ledger</div>
+        <p class="text-xs text-slateink mt-0.5">Loading your recordbook...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Passcode Lock Screen -->
+  <div id="lockScreen" class="hidden min-h-[100dvh] flex items-center justify-center p-4">
+    <div id="lockCard" class="ledger-card w-full max-w-sm overflow-hidden modal-enter">
+      <div class="bg-[#10241D] px-6 py-6 border-b border-[#1E3B31]">
+        <div class="flex items-center gap-3">
+          <img src="/favicon.svg" alt="Workout Ledger" class="w-11 h-11 rounded-xl ring-1 ring-white/15 select-none" />
+          <div>
+            <h1 class="font-display text-2xl font-semibold tracking-tight text-[#F6F8F6] leading-tight">
+              Workout Ledger
+            </h1>
+            <p class="text-xs text-[#A8BCB2] mt-0.5">Personal training recordbook</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-6">
+        <div id="lockError" role="alert" class="hidden mb-4 text-xs font-medium text-red-700 dark:text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-3.5 py-2.5"></div>
+
+        <form id="unlockForm" class="space-y-4">
+          <div>
+            <label for="passcodeInput" class="block text-xs font-semibold text-ink mb-1.5">
+              Passcode
+            </label>
+            <div class="relative">
+              <input
+                id="passcodeInput"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="Enter passcode"
+                class="w-full min-h-[44px] pl-3.5 pr-16 py-2.5 text-base sm:text-sm bg-elevated border border-borderline rounded-lg text-ink placeholder:text-slateink/70 transition-colors"
+              />
+              <button
+                id="togglePasscodeBtn"
+                type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-slateink hover:text-ink px-2 py-1.5 rounded-md transition-colors"
+              >
+                Show
+              </button>
+            </div>
+          </div>
+
+          <button id="unlockSubmitBtn" type="submit" class="btn-primary w-full">
+            Unlock Ledger
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Authenticated Application Shell -->
+  <div id="appShell" class="hidden min-h-[100dvh] flex flex-col">
+
+    <!-- Clean Sticky Header -->
+    <header class="sticky top-0 z-30 bg-surface/95 backdrop-blur-md border-b border-borderline pt-[env(safe-area-inset-top)]">
+      <div class="max-w-5xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-2.5 min-w-0">
+          <img src="/favicon.svg" alt="Workout Ledger" class="w-8 h-8 rounded-lg shrink-0 select-none" />
+          <div class="min-w-0">
+            <h1 class="font-display text-base sm:text-lg font-semibold tracking-tight text-ink leading-none truncate">
+              Workout Ledger
+            </h1>
+            <p id="headerPlanSubtitle" class="hidden sm:block text-[11px] text-slateink mt-0.5 truncate max-w-[210px]">
+              Training Recordbook
+            </p>
+          </div>
+        </div>
+
+        <!-- Desktop Segmented Navigation -->
+        <nav id="desktopNav" class="hidden md:flex items-center gap-1 p-1 rounded-lg bg-elevated border border-borderline" aria-label="Primary navigation">
+          <button data-nav-tab="today" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Today</button>
+          <button data-nav-tab="routines" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Routines</button>
+          <button data-nav-tab="history" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">History</button>
+          <button data-nav-tab="progress" class="nav-tab-btn px-3.5 py-1.5 rounded-md text-xs font-semibold transition-colors">Progress</button>
+        </nav>
+
+        <!-- Right Utility Controls (44px mobile touch targets where applicable) -->
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            id="installPwaBtn"
+            type="button"
+            class="hidden btn-secondary btn-compact border-pine/35 text-pine dark:text-[#6EC9A4]"
+            title="Install app on this device"
+          >
+            Install App
+          </button>
+
+          <button
+            id="openTimerStudioBtn"
+            type="button"
+            aria-label="Open Timer and Tempo Pacer"
+            title="Timers & Tempo Pacer (T)"
+            class="h-10 px-2.5 sm:px-3 rounded-lg bg-surface border border-borderline text-ink hover:bg-elevated transition-colors flex items-center gap-1.5 text-xs font-semibold"
+          >
+            <svg class="w-4 h-4 text-pine dark:text-gold" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0zM9 2h6" />
+            </svg>
+            <span class="hidden sm:inline">Timer</span>
+          </button>
+
+          <button
+            id="themeToggleBtn"
+            type="button"
+            aria-label="Switch Light or Dark Theme"
+            title="Switch Light / Dark Theme"
+            class="h-10 w-10 flex items-center justify-center rounded-lg bg-surface border border-borderline text-slateink hover:text-ink hover:bg-elevated transition-colors"
+          >
+            <svg id="sunIcon" class="hidden w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364 6.364l-1.414-1.414M7.05 7.05L5.636 5.636m12.728 0l-1.414 1.414M7.05 16.95l-1.414 1.414M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+            <svg id="moonIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+            </svg>
+          </button>
+
+          <button
+            id="syncBadge"
+            type="button"
+            class="hidden lg:inline-flex items-center gap-2 h-10 text-xs font-medium text-slateink bg-surface border border-borderline hover:bg-elevated rounded-lg px-3 transition-colors"
+            title="Sync status & settings"
+          >
+            <span id="syncDot" class="inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+            <span id="syncText">Connecting...</span>
+          </button>
+
+          <button
+            id="vaultBtn"
+            type="button"
+            aria-label="Open Settings and Lock Vault"
+            title="Settings, Backup & Lock"
+            class="h-10 px-2.5 sm:px-3 rounded-lg bg-surface border border-borderline text-xs font-semibold text-ink hover:bg-elevated transition-colors flex items-center gap-1.5"
+          >
+            <span id="mobileSyncDot" class="lg:hidden w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+            <svg class="w-4 h-4 text-pine dark:text-gold" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span class="hidden sm:inline">Settings</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Container (equal left/right edges at max-w-5xl) -->
+    <main id="mainContent" class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-7 mobile-nav-spacer">
+      <div id="view-today" class="space-y-5 sm:space-y-6"></div>
+      <div id="view-routines" class="hidden space-y-5 sm:space-y-6"></div>
+      <div id="view-history" class="hidden space-y-5 sm:space-y-6"></div>
+      <div id="view-progress" class="hidden space-y-5 sm:space-y-6"></div>
+    </main>
+
+    <!-- Floating Rest / Hold Timer Dock -->
+    <div id="floatingTimerDock" class="hidden fixed left-3.5 right-3.5 md:left-auto md:right-6 bottom-[calc(env(safe-area-inset-bottom,0px)+5.1rem)] md:bottom-6 md:w-[396px] z-40"></div>
+
+    <!-- Mobile Fixed Bottom Navigation (44px+ tall targets with >=8px spacing) -->
+    <nav id="mobileNav" class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface/98 backdrop-blur-md border-t border-borderline safe-bottom" aria-label="Mobile navigation">
+      <div class="grid grid-cols-4 gap-2 px-3 pt-2">
+        <button data-nav-tab="today" class="mobile-tab-btn min-h-[48px] flex flex-col items-center justify-center rounded-lg text-[11px] font-semibold transition-colors">
+          <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span>Today</span>
+        </button>
+        <button data-nav-tab="routines" class="mobile-tab-btn min-h-[48px] flex flex-col items-center justify-center rounded-lg text-[11px] font-semibold transition-colors">
+          <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+          </svg>
+          <span>Routines</span>
+        </button>
+        <button data-nav-tab="history" class="mobile-tab-btn min-h-[48px] flex flex-col items-center justify-center rounded-lg text-[11px] font-semibold transition-colors">
+          <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          </svg>
+          <span>History</span>
+        </button>
+        <button data-nav-tab="progress" class="mobile-tab-btn min-h-[48px] flex flex-col items-center justify-center rounded-lg text-[11px] font-semibold transition-colors">
+          <svg class="w-5 h-5 mb-0.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+          </svg>
+          <span>Progress</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Modal Host -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div id="modalContainer" role="dialog" aria-modal="true" class="ledger-card w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[88dvh] rounded-t-2xl sm:rounded-xl overflow-hidden flex flex-col modal-enter"></div>
+  </div>
+
+  <!-- Toast Host -->
+  <div id="toastHost" aria-live="polite" class="fixed top-16 sm:top-20 right-4 sm:right-6 z-50 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

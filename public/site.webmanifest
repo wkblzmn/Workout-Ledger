@@ -1,0 +1,25 @@
+{
+  "name": "Workout Ledger — Personal Training Recordbook",
+  "short_name": "Workout Ledger",
+  "description": "Flexible personal workout tracker and training recordbook synced to Neon PostgreSQL.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F6F4EE",
+  "theme_color": "#154A38",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
